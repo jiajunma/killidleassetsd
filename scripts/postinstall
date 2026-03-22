@@ -1,0 +1,18 @@
+#!/bin/sh
+# postinstall: configure cron and start daemon after .pkg installation
+
+DAEMON_NAME="killidleassetsd"
+BIN_PATH="/usr/local/bin/${DAEMON_NAME}"
+CRON_ENTRY="@reboot /usr/local/bin/${DAEMON_NAME} start"
+
+# Fix permissions
+/usr/sbin/chown root:wheel "$BIN_PATH"
+/bin/chmod 755 "$BIN_PATH"
+
+# Add cron @reboot entry to root's crontab
+(crontab -l 2>/dev/null | grep -v "${DAEMON_NAME}" ; echo "$CRON_ENTRY") | crontab -
+
+# Start daemon
+"$BIN_PATH" start 2>/dev/null || true
+
+exit 0

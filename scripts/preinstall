@@ -1,0 +1,11 @@
+#!/bin/sh
+# preinstall: stop existing daemon before upgrading
+
+DAEMON_NAME="killidleassetsd"
+BIN_PATH="/usr/local/bin/${DAEMON_NAME}"
+
+if [ -x "$BIN_PATH" ]; then
+    "$BIN_PATH" stop 2>/dev/null || true
+fi
+
+exit 0

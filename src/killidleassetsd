@@ -1,0 +1,137 @@
+#!/bin/sh
+# killidleassetsd - Kill idleassetsd daemon for macOS
+# Monitors and kills the idleassetsd process every 0.5 seconds.
+
+DAEMON_NAME="killidleassetsd"
+TARGET_PROCESS="idleassetsd"
+PID_FILE="/var/run/${DAEMON_NAME}.pid"
+LOG_FILE="/var/log/${DAEMON_NAME}.log"
+INTERVAL="0.5"
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $1" >> "$LOG_FILE"
+}
+
+# Check if daemon is currently running
+is_running() {
+    if [ -f "$PID_FILE" ]; then
+        pid=$(cat "$PID_FILE")
+        if /bin/kill -0 "$pid" 2>/dev/null; then
+            return 0
+        fi
+        # Stale PID file
+        /bin/rm -f "$PID_FILE"
+    fi
+    return 1
+}
+
+# The main kill loop
+daemon_loop() {
+    log_msg "daemon started (pid=$$)"
+    echo $$ > "$PID_FILE"
+    trap 'log_msg "daemon stopped (pid=$$)"; /bin/rm -f "$PID_FILE"; exit 0' INT TERM
+
+    while true; do
+        pids=$(/usr/bin/pgrep "$TARGET_PROCESS" 2>/dev/null)
+        if [ -n "$pids" ]; then
+            for pid in $pids; do
+                /bin/kill -9 "$pid" 2>/dev/null && log_msg "killed $TARGET_PROCESS pid=$pid"
+            done
+        fi
+        sleep "$INTERVAL"
+    done
+}
+
+cmd_start() {
+    if is_running; then
+        echo "${DAEMON_NAME} is already running (pid=$(cat "$PID_FILE"))"
+        return 0
+    fi
+    echo "Starting ${DAEMON_NAME}..."
+    daemon_loop &
+    disown
+    sleep 0.2
+    if is_running; then
+        echo "${DAEMON_NAME} started (pid=$(cat "$PID_FILE"))"
+    else
+        echo "Failed to start ${DAEMON_NAME}" >&2
+        return 1
+    fi
+}
+
+cmd_stop() {
+    if ! is_running; then
+        echo "${DAEMON_NAME} is not running"
+        return 0
+    fi
+    pid=$(cat "$PID_FILE")
+    echo "Stopping ${DAEMON_NAME} (pid=$pid)..."
+    /bin/kill "$pid" 2>/dev/null
+    # Wait for process to exit
+    i=0
+    while [ $i -lt 10 ]; do
+        if ! /bin/kill -0 "$pid" 2>/dev/null; then
+            /bin/rm -f "$PID_FILE"
+            echo "${DAEMON_NAME} stopped"
+            return 0
+        fi
+        sleep 0.2
+        i=$((i + 1))
+    done
+    # Force kill
+    /bin/kill -9 "$pid" 2>/dev/null
+    /bin/rm -f "$PID_FILE"
+    echo "${DAEMON_NAME} force stopped"
+}
+
+cmd_status() {
+    if is_running; then
+        echo "${DAEMON_NAME} is running (pid=$(cat "$PID_FILE"))"
+    else
+        echo "${DAEMON_NAME} is not running"
+    fi
+}
+
+cmd_run() {
+    if is_running; then
+        echo "${DAEMON_NAME} is already running (pid=$(cat "$PID_FILE"))" >&2
+        exit 1
+    fi
+    echo "${DAEMON_NAME} running in foreground (Ctrl+C to stop)..."
+    daemon_loop
+}
+
+cmd_usage() {
+    echo "Usage: ${DAEMON_NAME} {start|stop|restart|status|run}"
+    echo ""
+    echo "Commands:"
+    echo "  start    Start the daemon in background"
+    echo "  stop     Stop the daemon"
+    echo "  restart  Restart the daemon"
+    echo "  status   Show daemon status"
+    echo "  run      Run in foreground (for debugging)"
+}
+
+case "${1}" in
+    start)
+        cmd_start
+        ;;
+    stop)
+        cmd_stop
+        ;;
+    restart)
+        cmd_stop
+        sleep 0.5
+        cmd_start
+        ;;
+    status)
+        cmd_status
+        ;;
+    run)
+        cmd_run
+        ;;
+    *)
+        cmd_usage
+        exit 1
+        ;;
+esac
