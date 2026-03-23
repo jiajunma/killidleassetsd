@@ -27,9 +27,7 @@ is_running() {
 
 # The main kill loop
 daemon_loop() {
-    log_msg "daemon started (pid=$$)"
-    echo $$ > "$PID_FILE"
-    trap 'log_msg "daemon stopped (pid=$$)"; /bin/rm -f "$PID_FILE"; exit 0' INT TERM
+    trap 'log_msg "daemon stopped"; /bin/rm -f "$PID_FILE"; exit 0' INT TERM
 
     while true; do
         pids=$(/usr/bin/pgrep "$TARGET_PROCESS" 2>/dev/null)
@@ -49,10 +47,13 @@ cmd_start() {
     fi
     echo "Starting ${DAEMON_NAME}..."
     daemon_loop &
+    bg_pid=$!
     disown
+    echo "$bg_pid" > "$PID_FILE"
+    log_msg "daemon started (pid=$bg_pid)"
     sleep 0.2
     if is_running; then
-        echo "${DAEMON_NAME} started (pid=$(cat "$PID_FILE"))"
+        echo "${DAEMON_NAME} started (pid=$bg_pid)"
     else
         echo "Failed to start ${DAEMON_NAME}" >&2
         return 1
